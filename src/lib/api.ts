@@ -11,6 +11,7 @@ import { createWebhookSignature, isPublicWebhookAddress } from './network-securi
 import { checkSharedRateLimit, sharedRateLimitRequired } from './shared-rate-limit.mjs';
 
 type ApiKey = { id: string; key: string; scopes: string[] };
+const VALID_SCOPES = new Set(['generate', 'improve', 'reply', 'summarize', 'webhooks:test', '*']);
 type RateBucket = { count: number; reset: number };
 const buckets = new Map<string, RateBucket>();
 const MAX_BUCKETS = 5000;
@@ -24,11 +25,18 @@ export function jsonError(message: string, status: number, code = 'REQUEST_ERROR
 function configuredKeys(): ApiKey[] | null {
   try {
     const value: unknown = JSON.parse(process.env.CIA_API_KEYS || '[]');
-    if (!Array.isArray(value) || value.some((entry) =>
-      !entry || typeof entry.id !== 'string' || !entry.id ||
-      typeof entry.key !== 'string' || entry.key.length < 16 ||
-      !Array.isArray(entry.scopes) || entry.scopes.some((scope: unknown) => typeof scope !== 'string'),
-    )) return null;
+    if (!Array.isArray(value) || value.length > 100) return null;
+    const ids = new Set<string>();
+    const keys = new Set<string>();
+    for (const entry of value) {
+      if (!entry || typeof entry.id !== 'string' || !/^[A-Za-z0-9._-]{1,80}$/.test(entry.id) ||
+          typeof entry.key !== 'string' || entry.key.length < 16 || entry.key.length > 256 ||
+          !Array.isArray(entry.scopes) || entry.scopes.length === 0 ||
+          entry.scopes.some((scope: unknown) => typeof scope !== 'string' || !VALID_SCOPES.has(scope)) ||
+          new Set(entry.scopes).size !== entry.scopes.length || ids.has(entry.id) || keys.has(entry.key)) return null;
+      ids.add(entry.id);
+      keys.add(entry.key);
+    }
     return value as ApiKey[];
   } catch {
     return null;

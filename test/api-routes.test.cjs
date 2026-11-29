@@ -71,6 +71,31 @@ test('external API route enforces authentication, scope, JSON and schema validat
   assert.equal((await post(generate, '/api/v1/generate', JSON.stringify({ recipient: 'x'.repeat(33_000), purpose: 'Extension' }))).status, 413);
 });
 
+test('API key configuration rejects ambiguous records and supports explicit wildcard access', async () => {
+  const body = JSON.stringify({ recipient: 'Professor', purpose: 'Extension' });
+  const ip = '198.51.100.91';
+  process.env.CIA_API_KEYS = JSON.stringify([{ id: 'test-client', key: 'local-integration-test-key', scopes: ['generate'] }]);
+  assert.equal((await post(generate, '/api/v1/generate', body, { key: '', ip })).body.error.code, 'UNAUTHORIZED');
+
+  for (const records of [
+    [{ id: 'same', key: 'local-integration-test-key', scopes: ['generate'] }, { id: 'same', key: 'another-integration-test-key', scopes: ['reply'] }],
+    [{ id: 'one', key: 'local-integration-test-key', scopes: ['generate'] }, { id: 'two', key: 'local-integration-test-key', scopes: ['reply'] }],
+    [{ id: 'one', key: 'local-integration-test-key', scopes: ['admin'] }],
+    [{ id: 'bad id', key: 'local-integration-test-key', scopes: ['generate'] }],
+    [{ id: 'one', key: 'short', scopes: ['generate'] }],
+  ]) {
+    process.env.CIA_API_KEYS = JSON.stringify(records);
+    const invalid = await post(generate, '/api/v1/generate', body, { ip: `${ip}-${records[0].id}` });
+    assert.equal(invalid.status, 500);
+    assert.equal(invalid.body.error.code, 'API_KEY_CONFIGURATION_INVALID');
+  }
+
+  process.env.CIA_API_KEYS = JSON.stringify([{ id: 'wildcard-client', key: 'local-integration-test-key', scopes: ['*'] }]);
+  const wildcard = await post(generate, '/api/v1/generate', body, { ip: '198.51.100.92' });
+  assert.equal(wildcard.status, 503);
+  assert.equal(wildcard.body.error.code, 'AI_NOT_CONFIGURED');
+});
+
 test('external endpoint reports missing Gemini credentials without exposing provider details', async () => {
   process.env.CIA_API_KEYS = JSON.stringify([{ id: 'test-client', key: 'local-integration-test-key', scopes: ['generate'] }]);
   const result = await post(generate, '/api/v1/generate', JSON.stringify({ recipient: 'Professor', purpose: 'Extension' }));
