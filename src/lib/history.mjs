@@ -1,4 +1,15 @@
 const MAX_HISTORY_ITEMS = 200;
+const DRAFT_LIMITS = Object.freeze({ recipient: 200, purpose: 500, context: 5000, tone: 40, length: 40, instructions: 2000, input: 10000, desired: 3000, subject: 5000, body: 20000 });
+
+export function readDraft(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || value.version !== 1) return null;
+  const fields = Object.keys(DRAFT_LIMITS);
+  if (fields.some((field) => typeof value[field] !== 'string' || value[field].length > DRAFT_LIMITS[field])) return null;
+  if (!['Overview', 'Compose', 'Improve', 'Reply', 'Summarize', 'Templates', 'History'].includes(value.tool)) return null;
+  if (!['Professional', 'Formal', 'Polite', 'Friendly', 'Concise', 'Assertive'].includes(value.tone)) return null;
+  if (!['Short', 'Medium', 'Detailed'].includes(value.length)) return null;
+  return Object.fromEntries([...fields, 'tool'].map((field) => [field, value[field]]));
+}
 
 export function readHistory(value) {
   if (!Array.isArray(value)) return [];
