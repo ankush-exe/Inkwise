@@ -30,3 +30,13 @@ test('history loading rejects malformed records, bounds storage, and searches su
   assert.equal(readHistory({ malicious: true }).length, 0);
   assert.equal(readHistory([{ ...entry, date: 'not-a-date' }]).length, 0);
 });
+
+test('history loads newest drafts first even when stored records are out of order', () => {
+  const draft = (id, date) => ({ id, title: id, tool: 'Compose', date, subject: id, body: '' });
+  const history = readHistory([
+    draft('older', '2026-01-01T00:00:00.000Z'),
+    draft('newer', '2026-03-01T00:00:00.000Z'),
+    draft('middle', '2026-02-01T00:00:00.000Z'),
+  ]);
+  assert.deepEqual(history.map(({ id }) => id), ['newer', 'middle', 'older']);
+});

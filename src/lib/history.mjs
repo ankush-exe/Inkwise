@@ -14,7 +14,7 @@ export function readHistory(value) {
     tool: item.tool.slice(0, 80),
     subject: item.subject.slice(0, 5000),
     body: item.body.slice(0, 20_000),
-  }));
+  })).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
 }
 
 export function filterHistory(items, query) {
