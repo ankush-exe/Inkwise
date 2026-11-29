@@ -1,12 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
-import { z } from 'zod';
 import type { Output } from './schemas';
 import { buildPrompt, systemInstruction } from './prompts.mjs';
-
-const outputSchema = z.object({
-  subject: z.string().max(5000),
-  body: z.string().max(20_000),
-}).refine((value) => value.subject.trim().length > 0 || value.body.trim().length > 0);
+import { parseAiOutput } from './ai-output.mjs';
 
 function client() {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -35,13 +30,7 @@ async function ask(task: Parameters<typeof buildPrompt>[0], input: Record<string
       httpOptions: { timeout: 25_000, retryOptions: { attempts: 1 } },
     },
   });
-  const raw = response.text;
-  if (!raw) throw new Error('Gemini returned an empty response. Please try again.');
-  let decoded: unknown;
-  try { decoded = JSON.parse(raw); } catch { throw new Error('Gemini returned an unreadable response. Please try again.'); }
-  const parsed = outputSchema.safeParse(decoded);
-  if (!parsed.success) throw new Error('Gemini returned a response in an unexpected format. Please try again.');
-  return parsed.data;
+  return parseAiOutput(response.text);
 }
 
 export const generate = (x: { recipient: string; purpose: string; context: string; tone: string; length: string; instructions: string }) =>
