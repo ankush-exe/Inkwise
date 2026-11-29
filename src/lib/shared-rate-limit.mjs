@@ -53,11 +53,22 @@ export async function checkSharedRateLimit(identifier, options = {}) {
   }
   if (!hasUrl || !hasToken) throw new RateLimitConfigurationError();
 
+  let endpoint;
+  try { endpoint = new URL(url.trim()); } catch { throw new RateLimitConfigurationError(); }
+  if (endpoint.protocol !== 'https:' || !endpoint.hostname || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+    throw new RateLimitConfigurationError();
+  }
+  const limit = options.limit ?? 10;
+  const window = options.window ?? '1 m';
+  if (!Number.isSafeInteger(limit) || limit < 1 || typeof window !== 'string' || !/^\d+\s+(ms|s|m|h|d)$/.test(window)) {
+    throw new RateLimitConfigurationError();
+  }
+
   const settings = {
-    url: url.trim(),
+    url: endpoint.toString().replace(/\/$/, ''),
     token: token.trim(),
-    limit: options.limit ?? 10,
-    window: options.window ?? '1 m',
+    limit,
+    window,
     prefix: options.prefix ?? 'correspond:rate-limit:v1:browser',
   };
   try {

@@ -48,3 +48,22 @@ test('shared limiter fails closed when backend fails or times out', async () => 
     limiterFactory: () => ({ limit: async () => ({ success: true, reset: 1234, reason: 'timeout' }) }),
   }), RateLimitBackendError);
 });
+
+test('shared limiter rejects unsafe endpoints and invalid window settings before connecting', async () => {
+  const cases = [
+    { url: 'http://unit.test.upstash.io' },
+    { url: 'not a URL' },
+    { url: 'https://user:pass@unit.test.upstash.io' },
+    { url: 'https://unit.test.upstash.io/?redirect=elsewhere' },
+    { limit: 0 },
+    { limit: 1.5 },
+    { window: 'one minute' },
+  ];
+  for (const invalid of cases) {
+    await assert.rejects(checkSharedRateLimit('client', {
+      ...credentials,
+      ...invalid,
+      limiterFactory: () => assert.fail('invalid configuration must fail before connecting'),
+    }), RateLimitConfigurationError);
+  }
+});
