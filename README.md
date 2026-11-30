@@ -21,7 +21,7 @@ External API endpoints require `x-api-key`. See `/docs` for schemas, curl exampl
 
 The app stores up to 200 drafts in browser localStorage only. Text submitted for AI help is sent server-side to Google Gemini; Correspond AI does not store prompt history on a server. No database is used. Webhook deliveries are synchronous, retried once for transient failures with the same event ID, and reported in external API responses. Receivers should verify the HMAC over the exact raw body and deduplicate event IDs.
 
-The authenticated API is limited to 30 requests per minute per client address; browser-facing `/api/ai/*` routes are limited to 10. In production both use the shared Upstash Redis REST limiter. Set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`; production returns 503 when shared limiting is unavailable. In local development, leaving both unset uses a bounded in-memory fallback for convenience. `RATE_LIMIT_REQUIRE_SHARED=true` opts local or preview environments into the same fail-closed requirement. These browser routes do not require an API key, so their rate limit is their abuse control; use a trusted proxy that overwrites `x-real-ip`.
+The application does not use a database or enforce request rate limits. Browser-facing AI routes are publicly callable; protect them with hosting or network controls if needed.
 
 ## Vercel deployment
 
@@ -31,15 +31,13 @@ Vercel detects the Next.js App Router application automatically. Import the proj
 - `GEMINI_MODEL` (optional; defaults to `gemini-3.8-flash`)
 - `CIA_API_KEYS` (required only for `/api/v1/*` integrations; JSON array of `{id,key,scopes}` records)
 - `WEBHOOK_URL` and `WEBHOOK_SECRET` (optional; configure both to enable webhooks)
-- `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (required in production for shared rate limiting; create a Redis database with REST access in Upstash)
-- `RATE_LIMIT_REQUIRE_SHARED` (optional; set to `true` in preview/local environments that must fail closed like production)
 
-Never prefix credentials with `NEXT_PUBLIC_`. Configure preview and production values separately. Vercel uses the standard Next.js build (`npm run build`); API routes declare bounded durations for Gemini and webhook requests. Set `GEMINI_API_KEY` and both Upstash values for a full production deployment; add `CIA_API_KEYS` if REST integrations are enabled. Webhooks remain disabled unless both webhook values are set. The health endpoint reports Gemini key presence and does not validate the credential.
+Never prefix credentials with `NEXT_PUBLIC_`. Configure preview and production values separately. Vercel uses the standard Next.js build (`npm run build`); API routes declare bounded durations for Gemini and webhook requests. Set `GEMINI_API_KEY` for AI generation; add `CIA_API_KEYS` if REST integrations are enabled. Webhooks remain disabled unless both webhook values are set. The health endpoint reports Gemini key presence and does not validate the credential.
 
 ### Vercel deployment checklist
 
 1. Import the repository as a Next.js project; `package.json` selects Node.js 22.x and `vercel.json` sets `npm ci` plus `npm run build` (`next build`).
-2. In Vercel project settings, set `GEMINI_API_KEY`, `UPSTASH_REDIS_REST_URL`, and `UPSTASH_REDIS_REST_TOKEN` for Production. Set the same values for Preview if those deployments serve traffic.
+2. In Vercel project settings, set `GEMINI_API_KEY` for Production. Set it for Preview too if preview deployments need AI generation.
 3. Set `GEMINI_MODEL` only when overriding the default with a model enabled for the Google AI project.
 4. Set `CIA_API_KEYS` when external `/api/v1/*` calls are needed. Use JSON records with unique high-entropy keys and the narrowest scopes.
 5. Set both `WEBHOOK_URL` and `WEBHOOK_SECRET` only when outgoing webhooks are needed. The destination must be HTTPS and resolve only to public addresses.

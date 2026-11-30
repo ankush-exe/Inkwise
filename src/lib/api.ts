@@ -8,15 +8,9 @@ import type { LookupAddress, LookupOptions } from 'node:dns';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ZodTypeAny, infer as Infer } from 'zod';
 import { createWebhookSignature, isPublicWebhookAddress } from './network-security.mjs';
-import { checkSharedRateLimit, sharedRateLimitRequired } from './shared-rate-limit.mjs';
 
 type ApiKey = { id: string; key: string; scopes: string[] };
 const VALID_SCOPES = new Set(['generate', 'improve', 'reply', 'summarize', 'webhooks:test', '*']);
-type RateBucket = { count: number; reset: number };
-const buckets = new Map<string, RateBucket>();
-const MAX_BUCKETS = 5000;
-const REQUEST_LIMIT = 30;
-const REQUEST_WINDOW_MS = 60_000;
 
 export function jsonError(message: string, status: number, code = 'REQUEST_ERROR') {
   return NextResponse.json({ error: { code, message } }, { status });
@@ -66,39 +60,6 @@ function allowedKey(req: NextRequest, scope: string) {
   return { status: 200 as const, id: matched.id };
 }
 
-function clientAddress(req: NextRequest) {
-  // x-real-ip must be overwritten by the hosting proxy. Ignore arbitrary X-Forwarded-For values.
-  const candidate = req.headers.get('x-real-ip')?.trim();
-  return candidate && isIP(candidate) ? candidate : 'unknown';
-}
-
-function allowRequest(address: string, limit: number, now = Date.now()) {
-  const existing = buckets.get(address);
-  if (existing && existing.reset > now) {
-    if (existing.count >= limit) return false;
-    existing.count++;
-    return true;
-  }
-  if (existing) buckets.delete(address);
-  if (buckets.size >= MAX_BUCKETS) {
-    for (const [key, bucket] of buckets) if (bucket.reset <= now) buckets.delete(key);
-  }
-  if (buckets.size >= MAX_BUCKETS) {
-    if (!buckets.has('__overflow__')) {
-      const oldest = buckets.keys().next().value as string | undefined;
-      if (oldest) buckets.delete(oldest);
-    }
-    const overflow = buckets.get('__overflow__');
-    if (overflow && overflow.reset > now) {
-      if (overflow.count >= limit) return false;
-      overflow.count++;
-    } else buckets.set('__overflow__', { count: 1, reset: now + REQUEST_WINDOW_MS });
-    return true;
-  }
-  buckets.set(address, { count: 1, reset: now + REQUEST_WINDOW_MS });
-  return true;
-}
-
 export async function handle<S extends ZodTypeAny>(
   req: NextRequest,
   schema: S,
@@ -115,29 +76,6 @@ export async function handle<S extends ZodTypeAny>(
         status === 403 ? 'INSUFFICIENT_SCOPE' : status === 401 ? 'UNAUTHORIZED' : 'API_KEY_CONFIGURATION_INVALID',
       );
     }
-  }
-  const address = clientAddress(req);
-  const limit = opts.external ? REQUEST_LIMIT : 10;
-  const category = opts.external ? 'external' : 'browser';
-  let sharedResult: Awaited<ReturnType<typeof checkSharedRateLimit>>;
-  try {
-    sharedResult = await checkSharedRateLimit(address, {
-      limit,
-      window: '1 m',
-      prefix: `correspond:rate-limit:v1:${category}`,
-      required: sharedRateLimitRequired(),
-    });
-  } catch {
-    return jsonError('Shared rate limiting is unavailable. Retry later.', 503, 'RATE_LIMITER_UNAVAILABLE');
-  }
-  const withinLimit = sharedResult
-    ? sharedResult.allowed
-    : allowRequest(`${address}:${category}`, limit);
-  if (!withinLimit) {
-    const reset = sharedResult?.reset ?? Date.now() + REQUEST_WINDOW_MS;
-    const response = jsonError('Rate limit exceeded. Try again shortly.', 429, 'RATE_LIMITED');
-    response.headers.set('retry-after', String(Math.max(1, Math.ceil((reset - Date.now()) / 1000))));
-    return response;
   }
   if (!req.headers.get('content-type')?.toLowerCase().includes('application/json')) return jsonError('Content-Type must be application/json.', 415, 'UNSUPPORTED_MEDIA_TYPE');
 

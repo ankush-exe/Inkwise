@@ -9,17 +9,6 @@ const { isIP } = require('node:net');
 const { verifyWebhookSignature } = require('../src/lib/network-security.mjs');
 
 process.env.NODE_ENV = 'test';
-process.env.UPSTASH_REDIS_REST_URL = 'https://unit.test.upstash.io';
-process.env.UPSTASH_REDIS_REST_TOKEN = 'unit-test-token';
-const rateCounts = new Map();
-globalThis[Symbol.for('correspond-ai.rate-limit-test-factory')] = async ({ prefix, limit }) => ({
-  limit: async (identifier) => {
-    const key = `${prefix}:${identifier}`;
-    const count = (rateCounts.get(key) || 0) + 1;
-    rateCounts.set(key, count);
-    return { success: count <= limit, reset: Date.now() + 60_000 };
-  },
-});
 process.env.CIA_API_KEYS = JSON.stringify([{ id: 'test-client', key: 'local-integration-test-key', scopes: ['generate', 'webhooks:test'] }]);
 process.env.GEMINI_API_KEY = '';
 
@@ -44,7 +33,6 @@ https.request = mockRequest;
 dns.lookup = async (hostname) => isIP(hostname) ? [{ address: hostname, family: isIP(hostname) }] : mockResolvedAddresses;
 
 const generate = require('../.next/server/app/api/v1/generate/route.js').routeModule.userland;
-const improve = require('../.next/server/app/api/ai/improve/route.js').routeModule.userland;
 const webhook = require('../.next/server/app/api/v1/webhooks/test/route.js').routeModule.userland;
 
 async function post(route, path, body, { key = 'local-integration-test-key', ip = '192.0.2.40' } = {}) {
@@ -160,19 +148,3 @@ test('webhook configuration failures return a clear 502 response', async () => {
   assert.equal(result.body.error.code, 'WEBHOOK_DELIVERY_FAILED');
 });
 
-test('external and UI routes apply separate bounded per-address limits', async () => {
-  process.env.CIA_API_KEYS = JSON.stringify([{ id: 'test-client', key: 'local-integration-test-key', scopes: ['generate'] }]);
-  const externalIp = '198.51.100.88';
-  for (let i = 0; i < 30; i++) {
-    const result = await post(generate, '/api/v1/generate', JSON.stringify({ recipient: 'Professor', purpose: 'Extension' }), { ip: externalIp });
-    assert.equal(result.status, 503);
-  }
-  assert.equal((await post(generate, '/api/v1/generate', JSON.stringify({ recipient: 'Professor', purpose: 'Extension' }), { ip: externalIp })).status, 429);
-
-  const internalIp = '198.51.100.89';
-  for (let i = 0; i < 10; i++) {
-    const result = await post(improve, '/api/ai/improve', JSON.stringify({ text: 'Draft text' }), { key: '', ip: internalIp });
-    assert.equal(result.status, 503);
-  }
-  assert.equal((await post(improve, '/api/ai/improve', JSON.stringify({ text: 'Draft text' }), { key: '', ip: internalIp })).status, 429);
-});
